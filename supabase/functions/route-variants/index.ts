@@ -42,7 +42,18 @@ function countTurns(route: any): number {
 
 Deno.serve(async (req) => {
   try {
-    const { meet_id } = await req.json().catch(() => ({}));
+    // Authenticate the caller with their JWT.
+    const authHeader = req.headers.get("Authorization") ?? "";
+    const { data: userData, error: userErr } = await supabase.auth.getUser(
+      authHeader.replace("Bearer ", "")
+    );
+    if (userErr || !userData.user) {
+      return Response.json({ error: "unauthorized" }, { status: 401 });
+    }
+    const userId = userData.user.id;
+
+    const body = await req.json().catch(() => ({}));
+    const { meet_id } = body;
 
     const { data: meet } = await supabase
       .from("meets")
@@ -54,13 +65,23 @@ Deno.serve(async (req) => {
       return Response.json({ error: "meet not found or not resolved" }, { status: 404 });
     }
 
+    // Caller must be a member of the meet's group.
+    const { data: membership } = await supabase
+      .from("group_members")
+      .select("user_id")
+      .eq("group_id", meet.group_id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!membership) {
+      return Response.json({ error: "forbidden" }, { status: 403 });
+    }
+
     const token = Deno.env.get("MAPBOX_TOKEN");
     if (!token) {
       return Response.json({ error: "MAPBOX_TOKEN not configured" }, { status: 500 });
     }
 
-    // Origin = caller's current location (passed in request or their last ping).
-    const body = await req.json().catch(() => ({}));
+    // Origin = caller's current location (passed in request).
     const originLat = body.origin_lat;
     const originLng = body.origin_lng;
 
@@ -103,11 +124,13 @@ Deno.serve(async (req) => {
       fewestTurns.label = "fewest_turns";
     }
 
-    // Cache variants on the meet row for realtime clients.
+    // Attach each variant to the calling user so realtime clients can pick
+    // "their" route without exposing everyone's to each other.
     await supabase
-      .from("meets")
-      .update({ route_variants: variants })
-      .eq("id", meet_id);
+      .from("meet_attendees")
+      .update({ route_choice: JSON.stringify(variants) })
+      .eq("meet_id", meet_id)
+      .eq("user_id", userId);
 
     return Response.json({ variants });
   } catch (e) {

@@ -10,6 +10,16 @@ const supabase = createClient(
 
 Deno.serve(async (req) => {
   try {
+    // Authenticate the caller with their JWT.
+    const authHeader = req.headers.get("Authorization") ?? "";
+    const { data: userData, error: userErr } = await supabase.auth.getUser(
+      authHeader.replace("Bearer ", "")
+    );
+    if (userErr || !userData.user) {
+      return Response.json({ error: "unauthorized" }, { status: 401 });
+    }
+    const userId = userData.user.id;
+
     const { meet_id } = await req.json().catch(() => ({}));
     if (!meet_id) {
       return Response.json({ error: "meet_id required" }, { status: 400 });
@@ -22,6 +32,17 @@ Deno.serve(async (req) => {
       .single();
     if (!meet) {
       return Response.json({ error: "meet not found" }, { status: 404 });
+    }
+
+    // Caller must be a member of the meet's group.
+    const { data: membership } = await supabase
+      .from("group_members")
+      .select("user_id")
+      .eq("group_id", meet.group_id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!membership) {
+      return Response.json({ error: "forbidden" }, { status: 403 });
     }
 
     const { data: members } = await supabase

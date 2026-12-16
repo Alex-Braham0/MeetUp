@@ -444,17 +444,15 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- pg_cron jobs
+-- Function permissions: internal functions are not callable by clients.
+-- (Triggers, pg_cron, and the service role bypass these restrictions.)
 -- ---------------------------------------------------------------------------
 
-select cron.schedule(
-  'resolve-due-meets',
-  '* * * * *',
-  $$select resolve_due_meets()$$
-);
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.is_group_member(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.is_group_owner(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.record_arrival(uuid, uuid, interval) from public, anon, authenticated;
+revoke execute on function public.resolve_due_meets() from public, anon, authenticated;
+revoke execute on function public.resolve_meet(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.sync_meet_attendees() from public, anon, authenticated;
 
-select cron.schedule(
-  'prune-telemetry',
-  '0 4 * * *',
-  $$delete from telemetry_points where ts < now() - interval '30 days'$$
-);

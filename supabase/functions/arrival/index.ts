@@ -19,7 +19,7 @@ Deno.serve(async (req) => {
     }
     const userId = userData.user.id;
 
-    const { meet_id, lat, lng } = await req.json().catch(() => ({}));
+    const { meet_id, lat, lng, stats } = await req.json().catch(() => ({}));
     if (!meet_id || lat == null || lng == null) {
       return Response.json({ error: "meet_id, lat, lng required" }, { status: 400 });
     }
@@ -45,6 +45,20 @@ Deno.serve(async (req) => {
       p_user_id: userId,
     });
     if (rpcErr) throw rpcErr;
+
+    // Store client-computed trip stats (cosmetic, never affects win/loss).
+    if (stats && typeof stats === "object") {
+      await supabase.from("meet_stats").upsert({
+        meet_id,
+        user_id: userId,
+        avg_speed_mph: stats.avg_speed_mph ?? null,
+        max_speed_mph: stats.max_speed_mph ?? null,
+        stop_count: stats.stop_count ?? null,
+        elevation_gain_m: stats.elevation_gain_m ?? null,
+        distance_m: stats.distance_m ?? null,
+        duration_s: stats.duration_s ?? null,
+      });
+    }
 
     return Response.json(result);
   } catch (e) {
