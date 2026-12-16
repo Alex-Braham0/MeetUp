@@ -36,26 +36,35 @@ async function findVenue(lat: number, lng: number) {
     )[0];
   }
 
-  // Google Places Nearby Search (whitelisted types only).
+  // Google Places API (New) Nearby Search (whitelisted types only).
   const key = Deno.env.get("GOOGLE_PLACES_API_KEY");
   const candidates: Array<{ id: string; name: string; type: string; lat: number; lng: number }> = [];
 
   for (const type of VENUE_TYPES) {
     if (!key) break;
-    const url = new URL("https://maps.googleapis.com/maps/api/place/nearbysearch/json");
-    url.searchParams.set("location", `${lat},${lng}`);
-    url.searchParams.set("radius", "5000");
-    url.searchParams.set("type", type);
-    url.searchParams.set("key", key);
-    const res = await fetch(url);
+    const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.id,places.displayName,places.location",
+      },
+      body: JSON.stringify({
+        includedTypes: [type],
+        maxResultCount: 20,
+        locationRestriction: {
+          circle: { center: { latitude: lat, longitude: lng }, radius: 5000 },
+        },
+      }),
+    });
     const json = await res.json();
-    for (const p of json.results ?? []) {
+    for (const p of json.places ?? []) {
       candidates.push({
-        id: p.place_id,
-        name: p.name,
+        id: p.id,
+        name: p.displayName?.text ?? "Venue",
         type,
-        lat: p.geometry.location.lat,
-        lng: p.geometry.location.lng,
+        lat: p.location.latitude,
+        lng: p.location.longitude,
       });
     }
   }
